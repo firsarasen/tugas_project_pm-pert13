@@ -1,97 +1,145 @@
-# Tugas Pertemuan 12 — Aplikasi Manajemen Penjualan & Pre-Order (`tugas_pert_13`)
+# RajutKu — Aplikasi Manajemen Penjualan & Pre-Order (JWT Auth & RBAC)
 
-Aplikasi Android berbasis **Kotlin** dan **Jetpack Compose** untuk mengelola data **produk**, **pelanggan**, dan **pesanan / pre-order** (produk rajut) yang terhubung ke database cloud **Supabase (PostgreSQL)** melalui backend REST API **Cloudflare Workers**.
+Aplikasi Android **RajutKu** berbasis Kotlin & Jetpack Compose yang terintegrasi dengan backend **Cloudflare Workers** dan database **Supabase PostgreSQL**, dilengkapi sistem autentikasi **JWT (HS256)**, hashing password **PBKDF2**, serta otorisasi berbasis peran (**Role-Based Access Control / RBAC**).
 
-## Arsitektur Sistem
+---
 
-    Android App (tugas_pert_13)
-           │  (HTTP REST API via HttpURLConnection & org.json)
-           ▼
-    Cloudflare Workers (tugas-pert-12-api)
-           │  (SUPABASE_URL & SUPABASE_SERVICE_KEY disimpan sebagai Secret)
-           ▼
-    Supabase (PostgreSQL)
+## Identitas
+- **Nama:** Raden Mochammad Rasendryanarendra Firzhatullah
+- **NIM:** 241080200066
+- **Project:** Pemrograman Mobile — Pertemuan 13 (`com.example.tugas_pert_13_066`)
 
-Kredensial database (`SUPABASE_URL` dan `SUPABASE_SERVICE_KEY`) disimpan di sisi server Cloudflare Workers sebagai *Secret*, sehingga tidak ditanam di dalam kode aplikasi Android.
+---
 
 ## Fitur Utama
+- **Autentikasi JWT (HS256):** Registrasi (`POST /auth/register`) dan Login (`POST /auth/login`) menggunakan token berlaku 24 jam.
+- **Keamanan Password:** Hashing dan verifikasi password menggunakan algoritma **PBKDF2** (SHA-256, salt acak 16-byte, 100.000 iterasi) melalui Web Crypto API di Cloudflare Workers.
+- **Role-Based Access Control (RBAC):**
+  - **`user`:** Melihat data produk, pelanggan, dan pesanan, serta membuat pesanan baru (`POST /orders`). Akses tambah/hapus produk & pelanggan, ubah status/hapus pesanan diblokir (`403 Forbidden`).
+  - **`admin`:** Akses penuh seluruh operasi CRUD pada produk, pelanggan, dan pesanan.
+- **Manajemen Sesi di Android:** Penyimpanan token, username, dan role menggunakan `TokenManager` dengan header `Authorization: Bearer <token>` pada setiap request `RemoteApi`, serta fitur **Logout** di `TopAppBar`.
+- **Manajemen Secrets:** Kredensial sensitif (`SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `JWT_SECRET`) disimpan aman melalui **Wrangler Secrets**, bukan di dalam kode sumber aplikasi maupun repository.
 
-- **Produk (`ProductScreen.kt`)**: Menampilkan daftar produk (ready stock & pre-order), menambah produk baru, dan menghapus produk.
-- **Pelanggan (`CostumerScreen.kt`)**: Menampilkan daftar pelanggan, menambah pelanggan baru, dan menghapus pelanggan.
-- **Pesanan / PO (`OrderScreen.kt`)**: Membuat pesanan berdasarkan pelanggan & produk, menghitung total otomatis, mengurangi stok produk non-PO, menandai status **Selesai**, dan menghapus pesanan.
-- **Integrasi REST API (`data/RemoteApi.kt`)**: Menggunakan `HttpURLConnection` dan `org.json` bawaan Android SDK dengan Kotlin Coroutines (`Dispatchers.IO`).
+---
 
-## Bukti Penggunaan Supabase & Cloudflare Workers
+## Arsitektur & Teknologi
+| Komponen | Teknologi |
+| :--- | :--- |
+| **Aplikasi Android** | Kotlin, Jetpack Compose, Material 3 (`minSdk = 26`, `targetSdk = 37`) |
+| **Backend API** | Cloudflare Workers (`https://tugas-pert-12-api.radenmochammadrf.workers.dev`) |
+| **Database** | Supabase PostgreSQL (`users`, `products`, `customers`, `orders`, `order_items`) |
+| **Keamanan** | JWT (HS256), PBKDF2, Bearer Token, RBAC (`admin` / `user`) |
 
-### 1. Live Backend API (Cloudflare Workers)
-- **Base URL:** `https://tugas-pert-12-api.radenmochammadrf.workers.dev`
-- **Cek endpoint langsung di browser:**
-  - `GET` Produk: https://tugas-pert-12-api.radenmochammadrf.workers.dev/products
-  - `GET` Pelanggan: https://tugas-pert-12-api.radenmochammadrf.workers.dev/customers
-  - `GET` Pesanan: https://tugas-pert-12-api.radenmochammadrf.workers.dev/orders
+---
 
-| Method | Endpoint | Keterangan |
+## Struktur Folder Android
+```text
+app/src/main/java/com/example/tugas_pert_13_066/
+├── data/
+│   ├── DatabaseHelper.kt
+│   └── RemoteApi.kt
+├── model/
+├── security/
+│   └── TokenManager.kt
+├── ui/
+│   ├── navigation/
+│   ├── screens/
+│   │   ├── AuthScreen.kt
+│   │   ├── CostumerScreen.kt
+│   │   ├── OrderScreen.kt
+│   │   └── ProductScreen.kt
+│   └── theme/
+├── util/
+└── MainActivity.kt
+```
+
+---
+
+## Daftar Endpoint API
+
+### Publik (Tanpa Token)
+| Method | Endpoint | Deskripsi |
 | :--- | :--- | :--- |
-| `GET` | `/products` | Mengambil seluruh daftar produk |
-| `POST` | `/products` | Menambahkan produk baru |
-| `DELETE` | `/products/:id` | Menghapus produk berdasarkan `id` |
-| `GET` | `/customers` | Mengambil seluruh daftar pelanggan |
-| `POST` | `/customers` | Menambahkan pelanggan baru |
-| `DELETE` | `/customers/:id` | Menghapus pelanggan berdasarkan `id` |
-| `GET` | `/orders` | Mengambil daftar pesanan (join `customers`, `order_items`, `products`) |
-| `POST` | `/orders` | Membuat pesanan baru & otomatis mengurangi stok (non-PO) |
-| `PATCH` | `/orders/:id` | Memperbarui status pesanan menjadi `Selesai` |
-| `DELETE` | `/orders/:id` | Menghapus pesanan berdasarkan `id` |
+| `GET` | `/` | Cek status API aktif |
+| `POST` | `/auth/register` | Registrasi akun baru (role default: `user`) |
+| `POST` | `/auth/login` | Login dan mendapatkan JWT token |
 
-### 2. Skema Database (Supabase PostgreSQL)
-- `customers` (`id`, `name`, `phone`, `address`)
-- `products` (`id`, `name`, `category`, `price`, `stock`, `is_preorder`)
-- `orders` (`id`, `customer_id`, `order_date`, `status`, `total_amount`)
-- `order_items` (`id`, `order_id`, `product_id`, `quantity`, `subtotal`)
+### Terproteksi (Wajib Header `Authorization: Bearer <token>`)
+| Method | Endpoint | Role Diizinkan | Deskripsi |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/auth/me` | `user`, `admin` | Menampilkan profil & role dari token |
+| `GET` | `/products` | `user`, `admin` | Mengambil daftar produk |
+| `POST` | `/products` | `admin` | Menambah produk baru |
+| `DELETE` | `/products/:id` | `admin` | Menghapus produk |
+| `GET` | `/customers` | `user`, `admin` | Mengambil daftar pelanggan |
+| `POST` | `/customers` | `admin` | Menambah pelanggan baru |
+| `DELETE` | `/customers/:id` | `admin` | Menghapus pelanggan |
+| `GET` | `/orders` | `user`, `admin` | Mengambil daftar pesanan |
+| `POST` | `/orders` | `user`, `admin` | Membuat pesanan baru / pre-order |
+| `PATCH` | `/orders/:id` | `admin` | Mengubah status pesanan |
+| `DELETE` | `/orders/:id` | `admin` | Menghapus pesanan |
 
-Izin akses diberikan kepada role `service_role` melalui `GRANT ALL PRIVILEGES`.
+---
 
-### 3. Screenshot Bukti
-*(Tempel / drag-and-drop gambar screenshot langsung di bawah masing-masing poin saat mengedit di GitHub)*
+## Konfigurasi & Pengujian
 
-1. **Dashboard Cloudflare Workers (Deploy & Secrets):**
+### 1. Skema Tabel `users` (Supabase SQL Editor)
+```sql
+CREATE TABLE IF NOT EXISTS users (
+    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    username TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
 
-2. **Respon JSON Endpoint `/products` atau `/customers`:**
+GRANT ALL PRIVILEGES ON TABLE public.users TO service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;
+```
 
-3. **Table Editor Supabase (`customers`, `products`, `orders`, `order_items`):**
+### 2. Konfigurasi Secret & Deploy Cloudflare Workers
+```powershell
+npx wrangler secret put SUPABASE_URL --name tugas-pert-12-api
+npx wrangler secret put SUPABASE_SERVICE_KEY --name tugas-pert-12-api
+npx wrangler secret put JWT_SECRET --name tugas-pert-12-api
+npx cf deploy
+```
 
-4. **Tampilan Aplikasi Android (`tugas_pert_13`):**
+### 3. Pengujian Endpoint via PowerShell
+- **Akses tanpa token (`401 Unauthorized`):**
+  ```powershell
+  curl.exe -i [https://tugas-pert-12-api.radenmochammadrf.workers.dev/products](https://tugas-pert-12-api.radenmochammadrf.workers.dev/products)
+  ```
+- **Registrasi akun (`201 Created`):**
+  ```powershell
+  Invoke-RestMethod -Uri "[https://tugas-pert-12-api.radenmochammadrf.workers.dev/auth/register](https://tugas-pert-12-api.radenmochammadrf.workers.dev/auth/register)" `
+    -Method Post `
+    -ContentType "application/json" `
+    -Body '{"username":"userdemo","password":"password123"}'
+  ```
+- **Login (`200 OK`):**
+  ```powershell
+  Invoke-RestMethod -Uri "[https://tugas-pert-12-api.radenmochammadrf.workers.dev/auth/login](https://tugas-pert-12-api.radenmochammadrf.workers.dev/auth/login)" `
+    -Method Post `
+    -ContentType "application/json" `
+    -Body '{"username":"userdemo","password":"password123"}'
+  ```
 
-## Verifikasi Cepat via Terminal
+---
 
-    curl https://tugas-pert-12-api.radenmochammadrf.workers.dev/products
-    curl https://tugas-pert-12-api.radenmochammadrf.workers.dev/customers
-    curl https://tugas-pert-12-api.radenmochammadrf.workers.dev/orders
+## Cara Menjalankan Aplikasi Android
+1. Clone repository ini:
+   ```powershell
+   git clone git@github.com:firsarasen/tugas_project_pm-pert13.git
+   ```
+2. Buka folder project di **Android Studio**.
+3. Pastikan `minSdk` sesuai dengan perangkat/emulator (minimal API 26).
+4. Klik **Sync Project with Gradle Files**, lalu tekan **Run ▶**.
+5. Daftar akun baru melalui **AuthScreen**, lalu login.
+6. Untuk menguji akses **admin**, ubah kolom `role` pada tabel `users` di **Supabase Dashboard** dari `user` menjadi `admin`, kemudian **Logout** dan **Login ulang** di aplikasi.
 
-## Struktur File Utama (Android)
+---
 
-    app/src/main/java/com/example/tugas_pert_13/
-    ├── data/
-    │   ├── DatabaseHelper.kt
-    │   └── RemoteApi.kt
-    ├── model/
-    │   └── Models.kt
-    ├── ui/
-    │   ├── navigation/
-    │   │   └── Screen.kt
-    │   └── screens/
-    │       ├── CostumerScreen.kt
-    │       ├── OrderScreen.kt
-    │       └── ProductScreen.kt
-    └── MainActivity.kt
-
-## Teknologi
-
-- **Mobile:** Kotlin, Jetpack Compose, Material 3, Android Studio
-- **Networking:** `HttpURLConnection`, `org.json`, Kotlin Coroutines
-- **Backend API:** Cloudflare Workers (`cf` / Wrangler)
-- **Database:** Supabase (PostgreSQL)
-
-## Author
-- **Raden Mochammad Rasendryanarendra Firzhatullah** (`@firsarasen`)
-- **241080200066 / 5B1**
+## Catatan Keamanan
+- File sensitif seperti `.env`, `.dev.vars`, `node_modules/`, dan `local.properties` dikecualikan melalui `.gitignore`.
+- Secret key Supabase (`service_role` / `sb_secret_...`) dan `JWT_SECRET` hanya disimpan pada environment server Cloudflare Workers.
